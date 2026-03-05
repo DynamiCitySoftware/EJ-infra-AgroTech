@@ -1,0 +1,370 @@
+Si, explicame con detalle como el flake construye el entorno que definimos. necesito saber que ocurre a nivel global en el sistema, si es que ocurre algo en ese nivel. tambien quiero saber que ocurre a nivel entorno, entiendo que la idea en el fondo al crear este proyeto que es una ejercitacion propuesta por un colega es facilitar el desarrollo de software como infra dev o devops.
+
+Por otro lado, hace al final de todo una comparacion con como se haria este mismo ejercicio de eleccion de infraestructura y arquitectura sin flake, que segun entiendo se hace con modulos importados a la configuration.nix directamente sumado a nixos-rebuild switch para construir el sistema con loscambios.
+
+Voy a explicarlo desde abajo hacia arriba, porque en Nix el comportamiento del sistema depende de cómo se construyen los objetos internos.
+
+Primero entenderemos:
+
+1️⃣ qué construye realmente un flake
+2️⃣ qué pasa a nivel global del sistema
+3️⃣ qué pasa a nivel entorno de desarrollo
+4️⃣ qué pasa en el Nix store
+5️⃣ comparación con hacerlo usando NixOS y configuration.nix.
+
+1. Qué hace realmente un flake
+
+Un Nix Flakes es básicamente:
+
+un proyecto Nix con inputs versionados + outputs reproducibles
+
+Un flake tiene dos partes clave:
+
+Inputs
+
+Repositorios que contienen código Nix.
+
+Ejemplo:
+
+Nixpkgs
+
+poetry2nix
+
+Crane
+
+Estos inputs quedan fijados en flake.lock.
+
+Eso significa que todos los desarrolladores usan:
+
+exactamente las mismas versiones
+
+exactamente los mismos commits
+
+Outputs
+
+Los outputs describen qué artefactos produce tu flake.
+
+Ejemplos comunes:
+
+packages
+devShells
+apps
+checks
+
+En tu caso:
+
+devShells.x86_64-linux.default
+2. Qué pasa cuando ejecutas nix develop
+
+Supongamos que ejecutas:
+
+nix develop
+
+El flujo simplificado es este:
+
+flake.nix
+   ↓
+resolver inputs
+   ↓
+instanciar nixpkgs
+   ↓
+evaluar devShell
+   ↓
+construir derivations necesarias
+   ↓
+crear entorno shell temporal
+3. Qué pasa dentro de Nix internamente
+
+Todo en Nix se convierte en derivations.
+
+Una derivation es:
+
+una receta pura para construir algo.
+
+Ejemplo simplificado:
+
+python3
+postgresql
+grafana
+tu script start
+backend python
+sensor-cli rust
+
+Cada uno se convierte en:
+
+/nix/store/<hash>-paquete
+4. Qué ocurre en el sistema global
+
+Aquí está una de las ideas más importantes de Nix:
+
+Nix no modifica tu sistema global directamente.
+
+Cuando ejecutas:
+
+nix develop
+
+lo único que ocurre globalmente es:
+
+1️⃣ se descargan o construyen paquetes
+2️⃣ se guardan en:
+
+/nix/store
+
+Ejemplo:
+
+/nix/store/3asd9-python3
+/nix/store/83ad9-postgresql
+/nix/store/98asd-grafana
+
+Pero no se instalan en /usr/bin ni /usr/lib.
+
+5. Cómo se crea el entorno de desarrollo
+
+Después de construir los paquetes necesarios, Nix crea un shell con:
+
+PATH
+PYTHONPATH
+LIBRARY_PATH
+PKG_CONFIG_PATH
+
+apuntando a los paquetes del store.
+
+Ejemplo conceptual:
+
+PATH=
+/nix/store/...-python3/bin
+/nix/store/...-rust/bin
+/nix/store/...-postgres/bin
+
+Entonces dentro del shell puedes ejecutar:
+
+python
+cargo
+psql
+grafana
+
+Pero fuera del shell no.
+
+6. Qué hace tu devShell
+
+Tu devShell dice:
+
+quiero estas herramientas en mi entorno
+
+En tu caso:
+
+Python
+
+Rust
+
+PostgreSQL
+
+Grafana
+
+Más:
+
+backend python construido con poetry2nix
+
+CLI rust construido con Crane
+
+Entonces el shell final tiene:
+
+python
+cargo
+rustc
+psql
+grafana
+start
+7. Qué pasa con tu script start
+
+Tu función:
+
+writeShellScriptBin
+
+crea un paquete en el store:
+
+/nix/store/...-start/bin/start
+
+Y al entrar al shell:
+
+start
+
+aparece en el PATH.
+
+Esto es una derivation mínima.
+
+8. Qué garantiza reproducibilidad
+
+El secreto está en:
+
+flake.lock
+
+Ese archivo fija:
+
+commit exacto de Nixpkgs
+
+commit de poetry2nix
+
+commit de Crane
+
+Entonces:
+
+nix develop
+
+en cualquier máquina produce el mismo entorno.
+
+9. Qué hace esto útil para DevOps / Infra Dev
+
+Este enfoque resuelve varios problemas clásicos:
+
+onboarding
+
+Antes:
+
+instala python
+instala rust
+instala postgres
+instala grafana
+instala librerías
+
+Ahora:
+
+nix develop
+drift de entornos
+
+Antes:
+
+funciona en mi máquina
+
+Ahora:
+
+todos usan el mismo lockfile
+CI reproducible
+
+CI puede ejecutar:
+
+nix develop -c pytest
+
+o
+
+nix build
+
+y obtener el mismo resultado.
+
+10. Qué ocurre en /nix/store
+
+Todo termina aquí:
+
+/nix/store
+
+Ejemplo real:
+
+/nix/store/9asd-python3-3.12
+/nix/store/123a-postgresql-15
+/nix/store/abc-crate-cli
+
+Cada directorio es:
+
+inmutable
+
+identificado por hash
+
+Esto hace que Nix sea puramente funcional.
+
+11. Comparación con hacerlo usando configuration.nix
+
+Sin flakes normalmente usarías NixOS así:
+
+/etc/nixos/configuration.nix
+
+Ejemplo:
+
+environment.systemPackages = [
+  pkgs.python3
+  pkgs.rustc
+  pkgs.postgresql
+  pkgs.grafana
+];
+
+Luego:
+
+nixos-rebuild switch
+Diferencia clave
+Con flakes	Con configuration.nix
+scope proyecto	scope sistema
+reproducible por repo	depende del sistema
+no modifica OS	cambia el sistema
+ideal para dev	ideal para servidores
+Con configuration.nix
+
+Estás diciendo:
+
+mi sistema operativo debe tener estas herramientas.
+
+Con flakes
+
+Estás diciendo:
+
+este proyecto necesita estas herramientas.
+
+12. Diferencia conceptual grande
+
+Sin flakes:
+
+infraestructura del sistema
+
+Con flakes:
+
+infraestructura del proyecto
+13. Cómo sería tu ejercicio sin flakes
+
+Tu colega probablemente habría hecho algo así:
+
+environment.systemPackages = [
+  pkgs.python3
+  pkgs.rustc
+  pkgs.grafana
+  pkgs.postgresql
+];
+
+Y luego configurar manualmente:
+
+backend
+
+rust
+
+scripts
+
+dependencias
+
+Eso rompe reproducibilidad del proyecto.
+
+14. Por qué flakes son populares en DevOps
+
+Porque convierten proyectos en infraestructura declarativa.
+
+Tu repo ahora define:
+
+lenguajes
+herramientas
+bases de datos
+scripts
+builds
+tests
+
+Todo en código.
+
+✅ Idea clave final
+
+Un flake es básicamente:
+
+terraform para entornos de desarrollo
+
+pero usando Nix.
+
+💡 Si quieres, en el siguiente paso puedo explicarte la arquitectura interna de Nix que casi nadie enseña:
+
+derivations
+closures
+store paths
+hash addressing

@@ -1,0 +1,11 @@
+flake.nix
+   ↓
+resolver inputs
+   ↓
+instanciar nixpkgs
+   ↓
+evaluar devShell
+   ↓
+construir derivations necesarias
+   ↓
+crear entorno shell temporal

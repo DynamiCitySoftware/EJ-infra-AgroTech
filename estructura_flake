@@ -1,0 +1,21 @@
+| Componente | Tipo        | Dónde va |
+| ---------- | ----------- | -------- |
+| Nixpkgs    | flake       | input    |
+| poetry2nix | nix library | input    |
+| Crane      | nix library | input    |
+| Python     | package     | devShell |
+| Rust       | package     | devShell |
+| Grafana    | package     | devShell |
+| PostgreSQL | package     | devShell |
+
+
+
+
+flake
+ ├ inputs (repositorios nix)
+ │
+ ├ pkgs (paquetes del repositorio)
+ │
+ ├ librerías nix (crane, poetry2nix)
+ │
+ └ paquetes finales (python app, rust cli)
